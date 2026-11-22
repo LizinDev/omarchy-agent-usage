@@ -4,7 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Omarchy 4](https://img.shields.io/badge/Omarchy-4.0.5-orange.svg)](https://omarchy.org/)
 
-Usage, limits and pace for every AI coding agent on the machine, in one panel
+Usage, limits and pace estimates for the
+[supported AI coding agents](#agents-and-where-the-numbers-come-from), in one panel
 on the [Omarchy](https://omarchy.org/) 4 bar: Claude Code, Codex and Fireworks
 like the built-in panel, plus **OpenCode, GitHub Copilot and Hermes** through
 collectors this plugin bundles.
@@ -14,6 +15,8 @@ fork of its built-in **Agents** panel (`omarchy.agents`, Omarchy 4.0.5) and
 replaces it in place.
 
 ![Agent Usage panel](preview.png)
+
+[Install](#install) · [How the numbers are checked](#accuracy) · [Privacy](#privacy)
 
 ## What it adds
 
