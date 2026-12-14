@@ -32,7 +32,7 @@ validate:
 ## install: copy the plugin into Omarchy's plugin folder
 install:
 	rsync -a --delete --exclude .git --exclude .github --exclude tests --exclude tools \
-	  --exclude __pycache__ --exclude Makefile --exclude pyproject.toml ./ $(DEST)/
+	  --exclude /patches/ --exclude __pycache__ --exclude Makefile --exclude pyproject.toml ./ $(DEST)/
 
 ## dev: install and restart the shell (QML changes need a restart)
 dev: install

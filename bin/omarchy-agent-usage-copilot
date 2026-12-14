@@ -6,6 +6,7 @@
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -33,14 +34,14 @@ class SourceReadError(Exception):
 def number(value):
   try:
     return int(value or 0)
-  except (TypeError, ValueError):
+  except (TypeError, ValueError, OverflowError):
     return 0
 
 
 def decimal_number(value):
   try:
     return float(value or 0)
-  except (TypeError, ValueError):
+  except (TypeError, ValueError, OverflowError):
     return 0.0
 
 
@@ -133,7 +134,7 @@ def collect_local(root, now=None):
         for raw in handle:
           try:
             event = json.loads(raw)
-          except (TypeError, ValueError):
+          except (TypeError, ValueError, OverflowError):
             continue
           if not isinstance(event, dict):
             continue
@@ -268,12 +269,15 @@ def parse_quota_response(payload):
     if snapshot.get("unlimited") or decimal_number(snapshot.get("entitlement")) <= 0:
       continue
     remaining = snapshot.get("percent_remaining")
-    if remaining is None:
+    if isinstance(remaining, bool) or remaining is None:
       continue
     try:
+      remaining = float(remaining)
+      if not math.isfinite(remaining):
+        continue
       # The panel reads a 0-1 fraction, like the native collectors.
-      percent = round(min(max((100.0 - float(remaining)) / 100, 0.0), 1.0), 4)
-    except (TypeError, ValueError):
+      percent = round(min(max((100.0 - remaining) / 100, 0.0), 1.0), 4)
+    except (TypeError, ValueError, OverflowError):
       continue
     result["limits"].append({
       # Copilot quotas are monthly. The label names the window so the panel can

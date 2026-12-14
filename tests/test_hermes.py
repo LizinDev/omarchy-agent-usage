@@ -21,6 +21,12 @@ TOKENS = "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, re
 
 
 class HermesTests(unittest.TestCase):
+  def test_invalid_numbers_and_unrepresentable_dates(self):
+    for value in ("bad", "NaN", "Infinity", "-Infinity", 10**400):
+      self.assertEqual(COLLECTOR.finite_number(value), 0)
+      self.assertEqual(COLLECTOR.number(value), 0)
+    self.assertEqual(COLLECTOR.local_day(1e300), COLLECTOR.local_day(None))
+
   def setUp(self):
     self.tmp = tempfile.TemporaryDirectory()
     self.home = Path(self.tmp.name) / "hermes"

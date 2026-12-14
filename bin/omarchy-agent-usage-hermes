@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -43,21 +44,26 @@ def usage_dir() -> Path:
   return state_home / "omarchy" / "agents" / "usage"
 
 
-def number(value: Any) -> int:
+def finite_number(value: Any, default: float = 0.0) -> float:
   try:
-    return max(0, round(float(value or 0)))
-  except (TypeError, ValueError):
-    return 0
+    parsed = float(value)
+  except (ValueError, TypeError, OverflowError):
+    return default
+  return parsed if math.isfinite(parsed) else default
+
+
+def number(value: Any) -> int:
+  return max(0, round(finite_number(value)))
 
 
 def local_day(seconds: Any) -> str:
-  try:
-    stamp = float(seconds)
-  except (TypeError, ValueError):
-    stamp = 0
-  if stamp <= 0:
-    return dt.date.today().isoformat()
-  return dt.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d")
+  stamp = finite_number(seconds)
+  if stamp > 0:
+    try:
+      return dt.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d")
+    except (ValueError, OverflowError, OSError):
+      pass
+  return dt.date.today().isoformat()
 
 
 def recent_date_strings() -> list[str]:
@@ -109,7 +115,7 @@ def scan_state(db: Path) -> dict[str, Any]:
         covered.add(str(sid))
         at = last or first
         steps.append((str(sid), str(model or ""), str(provider or ""), split(tokens), at))
-        costs.append((float(actual or 0), float(at or 0)))
+        costs.append((finite_number(actual), finite_number(at)))
 
     subagent_sessions: set[str] = set()
     for sid, model, provider, source, started, ended, actual, *tokens in conn.execute(
@@ -125,7 +131,7 @@ def scan_state(db: Path) -> dict[str, Any]:
       if any(parts):
         at = ended or started
         steps.append((sid, str(model or ""), str(provider or ""), parts, at))
-        costs.append((float(actual or 0), float(at or 0)))
+        costs.append((finite_number(actual), finite_number(at)))
 
     if "messages" in tables:
       # Counts only: message text never leaves the database. A subagent's
@@ -170,7 +176,7 @@ def scan_state(db: Path) -> dict[str, Any]:
     for key, value in zip(keys, parts, strict=True):
       bucket[key] += value
 
-    if float(at or 0) > month_cutoff and provider:
+    if finite_number(at) > month_cutoff and provider:
       provider_tokens[provider] = provider_tokens.get(provider, 0) + total
     if day in recent:
       recent[day]["messageCount"] += total
@@ -193,7 +199,7 @@ def scan_state(db: Path) -> dict[str, Any]:
     "activeDays": len(active_days),
     "activeDates": sorted(active_days),
     "providers30d": sorted(provider_tokens, key=lambda name: -provider_tokens[name]),
-    "monthCost": round(sum(cost for cost, at in costs if at > month_cutoff), 2),
+    "monthCost": round(finite_number(sum(cost for cost, at in costs if at > month_cutoff)), 2),
   }
 
 
@@ -230,7 +236,7 @@ def write_record(record: dict[str, Any]) -> None:
   fd, tmp = tempfile.mkstemp(prefix=f".{AGENT_ID}.", dir=target_dir)
   try:
     with os.fdopen(fd, "w") as handle:
-      handle.write(json.dumps(record) + "\n")
+      handle.write(json.dumps(record, allow_nan=False) + "\n")
     os.replace(tmp, target_dir / f"{AGENT_ID}.json")
   except BaseException:
     Path(tmp).unlink(missing_ok=True)
@@ -253,7 +259,7 @@ def main() -> int:
     return 1
 
   if args.print:
-    print(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2, allow_nan=False))
   else:
     write_record(record)
   return 0

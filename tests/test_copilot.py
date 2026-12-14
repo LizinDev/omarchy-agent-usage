@@ -18,6 +18,11 @@ SPEC.loader.exec_module(COLLECTOR)
 
 
 class CollectorTests(unittest.TestCase):
+  def test_invalid_percent_remaining(self):
+    for value in (True, "NaN", "Infinity", "-Infinity", 10**400):
+      payload = {"quota_snapshots": {"chat": {"entitlement": 200, "percent_remaining": value}}}
+      self.assertEqual(COLLECTOR.parse_quota_response(payload)["limits"], [])
+
   def setUp(self):
     self.tmp = tempfile.TemporaryDirectory()
     self.home = Path(self.tmp.name) / "copilot"

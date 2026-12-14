@@ -23,6 +23,12 @@ def tokens(i, o, r=0, read=0, write=0):
 
 
 class OpenCodeTests(unittest.TestCase):
+  def test_invalid_numbers_and_unrepresentable_dates(self):
+    for value in ("bad", "NaN", "Infinity", "-Infinity", 10**400):
+      self.assertEqual(COLLECTOR.finite_number(value), 0)
+      self.assertEqual(COLLECTOR.number(value), 0)
+    self.assertEqual(COLLECTOR.local_day(1e300), COLLECTOR.local_day(None))
+
   def setUp(self):
     self.tmp = tempfile.TemporaryDirectory()
     self.db = Path(self.tmp.name) / "opencode.db"

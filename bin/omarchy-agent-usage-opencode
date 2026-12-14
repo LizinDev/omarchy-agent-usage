@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -53,18 +54,26 @@ def usage_dir() -> Path:
   return state_home / "omarchy" / "agents" / "usage"
 
 
-def number(value: Any) -> int:
+def finite_number(value: Any, default: float = 0.0) -> float:
   try:
-    return max(0, round(float(value or 0)))
-  except (TypeError, ValueError):
-    return 0
+    parsed = float(value)
+  except (ValueError, TypeError, OverflowError):
+    return default
+  return parsed if math.isfinite(parsed) else default
+
+
+def number(value: Any) -> int:
+  return max(0, round(finite_number(value)))
 
 
 def local_day(ms: Any) -> str:
-  created = number(ms)
-  if created <= 0:
-    return dt.date.today().isoformat()
-  return dt.datetime.fromtimestamp(created / 1000).strftime("%Y-%m-%d")
+  stamp = finite_number(ms) / 1000
+  if stamp > 0:
+    try:
+      return dt.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d")
+    except (ValueError, OverflowError, OSError):
+      pass
+  return dt.date.today().isoformat()
 
 
 def recent_date_strings() -> list[str]:
@@ -139,7 +148,7 @@ def collect_v2(conn: sqlite3.Connection, steps: list, prompts: list) -> set[str]
     sessions[str(sid)] = {
       "model": model_ref(model),
       "totals": (number(t_in), number(t_out) + number(t_reason), number(t_read), number(t_write)),
-      "cost": float(cost or 0),
+      "cost": finite_number(cost),
       "at": updated or created,
     }
 
@@ -162,11 +171,11 @@ def collect_v2(conn: sqlite3.Connection, steps: list, prompts: list) -> set[str]
       continue
     provider, model = model_ref(entry.get("model"))
     split = token_split(entry.get("tokens"))
-    steps.append((sid, provider, model, split, float(entry.get("cost") or 0), at))
+    steps.append((sid, provider, model, split, finite_number(entry.get("cost")), at))
     total = sums.setdefault(sid, [0, 0, 0, 0])
     for i, value in enumerate(split):
       total[i] += value
-    costs[sid] = costs.get(sid, 0.0) + float(entry.get("cost") or 0)
+    costs[sid] = costs.get(sid, 0.0) + finite_number(entry.get("cost"))
 
   for sid, info in sessions.items():
     if sid not in seen:
@@ -198,7 +207,7 @@ def collect_v1(conn: sqlite3.Connection, steps: list, prompts: list, skip: set[s
     elif role == "assistant":
       provider = str(entry.get("providerID") or "")
       steps.append((sid, provider, str(entry.get("modelID") or ""), token_split(entry.get("tokens")),
-                    float(entry.get("cost") or 0), at))
+                    finite_number(entry.get("cost")), at))
 
 
 def scan_messages(db: Path) -> dict[str, Any]:
@@ -290,7 +299,7 @@ def scan_messages(db: Path) -> dict[str, Any]:
     "totalSessions": len(sessions),
     "activeDays": len(active_days),
     "activeDates": sorted(active_days),
-    "monthCost": round(month_cost, 2),
+    "monthCost": round(finite_number(month_cost), 2),
   }
 
 
@@ -332,9 +341,8 @@ def go_limits(key: str) -> tuple[list[dict[str, Any]], str]:
     window = usage.get(window_key) if isinstance(usage, dict) else None
     if not isinstance(window, dict):
       continue
-    try:
-      percent = float(window.get("percent", window.get("usagePercent")))
-    except (TypeError, ValueError):
+    percent = finite_number(window.get("percent", window.get("usagePercent")), math.nan)
+    if not math.isfinite(percent):
       continue
     limits.append({
       "label": label,
@@ -381,7 +389,7 @@ def write_record(record: dict[str, Any]) -> None:
   fd, tmp = tempfile.mkstemp(prefix=f".{AGENT_ID}.", dir=target_dir)
   try:
     with os.fdopen(fd, "w") as handle:
-      handle.write(json.dumps(record) + "\n")
+      handle.write(json.dumps(record, allow_nan=False) + "\n")
     os.replace(tmp, target_dir / f"{AGENT_ID}.json")
   except BaseException:
     Path(tmp).unlink(missing_ok=True)
@@ -403,7 +411,7 @@ def main() -> int:
     return 1
 
   if args.print:
-    print(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2, allow_nan=False))
   else:
     write_record(record)
   return 0
