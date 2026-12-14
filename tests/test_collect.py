@@ -36,5 +36,10 @@ class CollectRunnerTests(unittest.TestCase):
     self.assertEqual(self.run_collect("hermes"), ["hermes"])
 
 
+  def test_except_without_an_agent_is_a_usage_error(self):
+    proc = subprocess.run(["bash", str(RUNNER), "--except"], capture_output=True, text=True, timeout=60)
+    self.assertEqual(proc.returncode, 2)
+    self.assertIn("needs an agent name", proc.stderr)
+
 if __name__ == "__main__":
   unittest.main()

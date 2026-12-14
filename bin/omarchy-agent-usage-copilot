@@ -39,10 +39,14 @@ def number(value):
 
 
 def decimal_number(value):
+  # bool is an int in Python; NaN/Infinity would pass `<= 0` checks and break the JSON the panel reads.
+  if isinstance(value, bool):
+    return 0.0
   try:
-    return float(value or 0)
+    parsed = float(value or 0)
   except (TypeError, ValueError, OverflowError):
     return 0.0
+  return parsed if math.isfinite(parsed) else 0.0
 
 
 def local_day(value, fallback):
@@ -330,7 +334,7 @@ def write_record(path, record):
   tmp = Path(name)
   try:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-      handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+      handle.write(json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n")
     os.replace(tmp, path)
   except BaseException:
     tmp.unlink(missing_ok=True)
@@ -365,7 +369,7 @@ def main():
   try:
     record = build_record(copilot_home / "session-state")
     if args.stdout:
-      print(json.dumps(record, separators=(",", ":")))
+      print(json.dumps(record, separators=(",", ":"), allow_nan=False))
     else:
       write_record(output_path(), record)
   except SourceReadError as exc:

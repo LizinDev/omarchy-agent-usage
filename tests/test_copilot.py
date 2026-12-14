@@ -23,6 +23,15 @@ class CollectorTests(unittest.TestCase):
       payload = {"quota_snapshots": {"chat": {"entitlement": 200, "percent_remaining": value}}}
       self.assertEqual(COLLECTOR.parse_quota_response(payload)["limits"], [])
 
+  def test_decimal_number_rejects_bool_and_non_finite(self):
+    for value in (True, False, "NaN", float("nan"), "Infinity", float("-inf")):
+      self.assertEqual(COLLECTOR.decimal_number(value), 0.0, value)
+    self.assertEqual(COLLECTOR.decimal_number("2.5"), 2.5)
+
+  def test_nan_entitlement_is_not_a_limit(self):
+    payload = {"quota_snapshots": {"chat": {"entitlement": "NaN", "percent_remaining": 50}}}
+    self.assertEqual(COLLECTOR.parse_quota_response(payload)["limits"], [])
+
   def setUp(self):
     self.tmp = tempfile.TemporaryDirectory()
     self.home = Path(self.tmp.name) / "copilot"

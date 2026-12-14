@@ -45,6 +45,8 @@ def usage_dir() -> Path:
 
 
 def finite_number(value: Any, default: float = 0.0) -> float:
+  if isinstance(value, bool):   # bool is an int in Python: `true` is not 1%
+    return default
   try:
     parsed = float(value)
   except (ValueError, TypeError, OverflowError):

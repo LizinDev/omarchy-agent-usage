@@ -1,6 +1,7 @@
 import datetime as dt
 import importlib.util
 import json
+import math
 import os
 import sqlite3
 import tempfile
@@ -77,6 +78,26 @@ class OpenCodeTests(unittest.TestCase):
   def scan(self):
     self.conn.commit()
     return COLLECTOR.scan_messages(self.db)
+
+  def test_finite_number_rejects_bool(self):
+    self.assertEqual(COLLECTOR.finite_number(True), 0.0)
+    self.assertTrue(math.isnan(COLLECTOR.finite_number(False, math.nan)))
+
+  def go(self, usage):
+    body = json.dumps({"usage": usage}).encode()
+    response = mock.MagicMock()
+    response.__enter__.return_value.read.return_value = body
+    with mock.patch.object(COLLECTOR.urllib.request, "urlopen", return_value=response):
+      return COLLECTOR.go_limits("k")
+
+  def test_go_limits_reads_usage_percent_when_percent_is_null(self):
+    window = next(iter(COLLECTOR.GO_WINDOWS))[0]
+    limits, error = self.go({window: {"percent": None, "usagePercent": 40, "resetsAt": "r"}})
+    self.assertEqual((error, [limit["percent"] for limit in limits]), ("", [0.4]))
+
+  def test_go_limits_skips_bool_percent(self):
+    window = next(iter(COLLECTOR.GO_WINDOWS))[0]
+    self.assertEqual(self.go({window: {"percent": True}}), ([], "OpenCode Go usage returned no windows"))
 
   def test_a_migrated_session_counts_once(self):
     self.v1("old", "user", "opencode", "big-pickle")

@@ -55,6 +55,8 @@ def usage_dir() -> Path:
 
 
 def finite_number(value: Any, default: float = 0.0) -> float:
+  if isinstance(value, bool):   # bool is an int in Python: `true` is not 1%
+    return default
   try:
     parsed = float(value)
   except (ValueError, TypeError, OverflowError):
@@ -341,7 +343,8 @@ def go_limits(key: str) -> tuple[list[dict[str, Any]], str]:
     window = usage.get(window_key) if isinstance(usage, dict) else None
     if not isinstance(window, dict):
       continue
-    percent = finite_number(window.get("percent", window.get("usagePercent")), math.nan)
+    raw = window.get("percent")
+    percent = finite_number(raw if raw is not None else window.get("usagePercent"), math.nan)
     if not math.isfinite(percent):
       continue
     limits.append({
