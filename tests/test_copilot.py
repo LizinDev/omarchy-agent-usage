@@ -28,6 +28,10 @@ class CollectorTests(unittest.TestCase):
       self.assertEqual(COLLECTOR.decimal_number(value), 0.0, value)
     self.assertEqual(COLLECTOR.decimal_number("2.5"), 2.5)
 
+  def test_number_rejects_bool(self):
+    self.assertEqual(COLLECTOR.number(True), 0)
+    self.assertEqual(COLLECTOR.number("12"), 12)
+
   def test_nan_entitlement_is_not_a_limit(self):
     payload = {"quota_snapshots": {"chat": {"entitlement": "NaN", "percent_remaining": 50}}}
     self.assertEqual(COLLECTOR.parse_quota_response(payload)["limits"], [])

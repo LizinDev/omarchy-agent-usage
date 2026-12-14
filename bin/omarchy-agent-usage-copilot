@@ -32,6 +32,8 @@ class SourceReadError(Exception):
 
 
 def number(value):
+  if isinstance(value, bool):   # bool is an int in Python: `true` is not one token
+    return 0
   try:
     return int(value or 0)
   except (TypeError, ValueError, OverflowError):
