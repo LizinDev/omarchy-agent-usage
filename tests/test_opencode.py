@@ -1,5 +1,7 @@
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import json
 import math
 import os
@@ -152,6 +154,45 @@ class OpenCodeTests(unittest.TestCase):
     self.assertEqual(len(days), 7)
     self.assertEqual([d["messageCount"] for d in days[-2:]], [10, 20])
     self.assertEqual(days[-1]["date"], dt.date.today().isoformat())
+
+
+class CommandLineTest(unittest.TestCase):
+  RECORD = {"agent": "opencode", "messageCount": 1}
+
+  def run_main(self, *args):
+    out = io.StringIO()
+    with mock.patch.object(COLLECTOR, "build_record", return_value=self.RECORD), \
+         mock.patch.object(COLLECTOR, "write_record") as write, \
+         mock.patch.object(COLLECTOR.sys, "argv", ["omarchy-agent-usage-opencode", *args]), \
+         contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+      try:
+        code = COLLECTOR.main()
+      except SystemExit as exit_:
+        code = exit_.code
+    return code, out.getvalue(), write
+
+  def test_print_and_stdout_print_without_writing(self):
+    for flag in ("--print", "--stdout"):
+      code, out, write = self.run_main(flag)
+      self.assertEqual(code, 0, flag)
+      self.assertEqual(json.loads(out), self.RECORD, flag)
+      write.assert_not_called()
+
+  def test_without_flag_writes_the_record(self):
+    code, out, write = self.run_main()
+    self.assertEqual((code, out), (0, ""))
+    write.assert_called_once_with(self.RECORD)
+
+  def test_help_names_the_alias(self):
+    code, out, write = self.run_main("--help")
+    self.assertEqual(code, 0)
+    self.assertIn("--stdout", out)
+    write.assert_not_called()
+
+  def test_unknown_flag_exits_2(self):
+    code, _, write = self.run_main("--bogus")
+    self.assertEqual(code, 2)
+    write.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ change is in [DEVLOG.md](DEVLOG.md).
 - `bin/collect --cached [--json] [agent...]`: the last-known records as JSON,
   without running a collector. Its usage errors are JSON too, and it exits `1`
   with `storage_unavailable` when the record folder cannot be read.
+- `--stdout` in the OpenCode collector, an alias of `--print`, as in the
+  Copilot and Hermes collectors.
 
 ### Changed
 - The panel is built the first time it opens, not at shell startup (the lazy

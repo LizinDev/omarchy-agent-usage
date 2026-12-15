@@ -221,7 +221,7 @@ python3 bin/omarchy-agent-usage-hermes --print
 
 | Option | Effect |
 |---|---|
-| `--print` (alias `--stdout`) | Print the record to standard output and write nothing. `opencode` accepts only `--print`. |
+| `--print` (alias `--stdout`) | Print the record to standard output and write nothing. |
 | `--force`, `--limits-only` | Accepted for compatibility with Omarchy's runner. No effect. |
 | `-h`, `--help` | Show usage. |
 
