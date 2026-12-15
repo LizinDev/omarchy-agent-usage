@@ -5,7 +5,7 @@
   "version": "0.2.0",
   "author": "LizinDev",
   "license": "MIT",
-  "description": "Usage, limits and pace for every AI coding agent on the machine — Claude Code, Codex, Fireworks, OpenCode, Copilot and Hermes — in one bar panel.",
+  "description": "Usage, limits and pace for every AI coding agent on the machine (Claude Code, Codex, Fireworks, OpenCode, Copilot and Hermes) in one bar panel.",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Panel.qml"
