@@ -21,7 +21,8 @@ change is in [DEVLOG.md](DEVLOG.md).
   collector's status and exit code.
 - `bin/collect --cached [--json] [agent...]`: the last-known records as JSON,
   without running a collector. Its usage errors are JSON too, and it exits `1`
-  with `storage_unavailable` when the record folder cannot be read.
+  with `storage_unavailable` when the record folder cannot be read. Named
+  agents are read without listing the folder.
 - `--stdout` in the OpenCode collector, an alias of `--print`, as in the
   Copilot and Hermes collectors.
 

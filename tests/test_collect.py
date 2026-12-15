@@ -8,6 +8,12 @@ import unittest
 from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parents[1] / "bin" / "collect"
+# The collectors this plugin ships. The tests replace them with stubs.
+BUNDLED = ["copilot", "hermes", "opencode"]
+
+
+def bundled_collectors():
+  return sorted(p.name.removeprefix("omarchy-agent-usage-") for p in RUNNER.parent.glob("omarchy-agent-usage-*"))
 
 
 class CollectInterfaceTests(unittest.TestCase):
@@ -29,7 +35,7 @@ class CollectInterfaceTests(unittest.TestCase):
     self.bin.mkdir()
     shutil.copy(RUNNER, self.bin / "collect")
     shutil.copy(RUNNER.parent / "cached_records.py", self.bin / "cached_records.py")
-    for agent in ("copilot", "hermes", "opencode"):
+    for agent in bundled_collectors():
       (self.bin / f"omarchy-agent-usage-{agent}").write_text(self.STUB)
     self.marks = root / "marks"
     self.marks.mkdir()
@@ -142,9 +148,12 @@ class CollectInterfaceTests(unittest.TestCase):
     self.assertEqual(json.loads(proc.stdout)["result"], {"agents": [], "errors": {}})
 
 
+  def test_bundle_ships_the_expected_collectors(self):
+    self.assertEqual(bundled_collectors(), BUNDLED)
+
   def test_every_bundled_collector_runs(self):
     self.assertEqual(self.collect().returncode, 0)
-    self.assertEqual(self.ran(), ["copilot", "hermes", "opencode"])
+    self.assertEqual(self.ran(), bundled_collectors())
 
   def test_a_collector_omarchy_ships_takes_over_its_record(self):
     (self.bin.parent / "omarchy" / "bin" / "omarchy-agent-usage-opencode").touch()
@@ -212,6 +221,22 @@ class CollectInterfaceTests(unittest.TestCase):
       self.usage.chmod(stat.S_IRWXU)
     self.assertEqual(proc.returncode, 1)
     self.assertEqual(json.loads(proc.stdout)["error"]["code"], "storage_unavailable")
+
+  @unittest.skipIf(os.geteuid() == 0, "root reads any folder")
+  def test_cached_named_agent_needs_only_search_permission(self):
+    self.record("hermes")
+    try:
+      self.usage.chmod(stat.S_IXUSR)  # can open a known name, cannot list
+      named, listed = self.collect("--cached", "hermes"), self.collect("--cached")
+      self.usage.chmod(0)
+      unsearchable = self.collect("--cached", "hermes")
+    finally:
+      self.usage.chmod(stat.S_IRWXU)
+    self.assertEqual(named.returncode, 0, named.stdout)
+    self.assertEqual([a["id"] for a in json.loads(named.stdout)["result"]["agents"]], ["hermes"])
+    for proc in (listed, unsearchable):
+      self.assertEqual(proc.returncode, 1, proc.stdout)
+      self.assertEqual(json.loads(proc.stdout)["error"]["code"], "storage_unavailable")
 
   def test_cached_bad_record_does_not_hide_the_others(self):
     self.record("hermes", limitsFetchedAt=1765000000000)

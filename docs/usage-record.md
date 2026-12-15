@@ -195,7 +195,7 @@ folder without running a collector:
 |---|---|---|
 | `schema` | integer | Output version. Always `1`. |
 | `ok` | boolean | `true` when every requested record was read. |
-| `error` | object, only when `ok` is `false` | `code` and `message`, a plain sentence. `record_unavailable`: a requested record is missing or invalid (exit `3`). `storage_unavailable`: the record folder cannot be read, for example because the path is a file (exit `1`, no `result`). `usage`: bad arguments (exit `2`, no `result`); the message names the bad argument. |
+| `error` | object, only when `ok` is `false` | `code` and `message`, a plain sentence. `record_unavailable`: a requested record is missing or invalid (exit `3`). `storage_unavailable`: the record folder cannot be read, for example because the path is a file (exit `1`, no `result`). With named agents only the records themselves are opened, so the folder needs search (`x`) permission but not read permission. `usage`: bad arguments (exit `2`, no `result`); the message names the bad argument. |
 | `result.agents` | array | One entry per record that was read, in the order asked (by id when no agent was named). |
 | `result.agents[].id` | string | The agent id. |
 | `result.agents[].limits` | array of [limits](#limit-fields) | As written in the record. |

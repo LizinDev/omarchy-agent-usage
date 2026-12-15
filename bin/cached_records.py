@@ -62,11 +62,19 @@ def read_record(path: Path, agent: str) -> dict:
   }
 
 
-def saved_agents(folder: Path) -> list[str] | None:
-  """Agent ids with a record in the folder; None when the folder does not exist."""
+def record_folder(folder: Path, inventory: bool) -> list[str] | None:
+  """Check the record folder; None when it does not exist.
+
+  With inventory, list the agent ids that have a record. Without it, only
+  check that the named records can be opened: that needs search permission on
+  the folder, not permission to list it."""
   try:
     if not stat.S_ISDIR(folder.stat().st_mode):
       raise StorageError(f"{folder} is not a directory")
+    if not inventory:
+      if not os.access(folder, os.X_OK):
+        raise StorageError(f"{folder}: Permission denied")
+      return []
     with os.scandir(folder) as entries:
       names = [entry.name for entry in entries]
   except FileNotFoundError:
@@ -80,7 +88,7 @@ def main(argv: list[str]) -> int:
   folder = Path(argv[0])
   agents = list(dict.fromkeys(argv[1:]))
   try:
-    found = saved_agents(folder)
+    found = record_folder(folder, inventory=not agents)
   except StorageError as exc:
     error = {"code": "storage_unavailable", "message": f"Cannot read the record folder: {exc}."}
     print(json.dumps({"schema": 1, "ok": False, "error": error}))
