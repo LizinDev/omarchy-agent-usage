@@ -13,6 +13,7 @@ Agent.qml                one record's file watcher
 assets/                  agent marks: <id>.svg; white marks also ship <id>-light.svg for light surfaces
 bin/collect              runs the bundled collectors, like omarchy-agent-usage-update
 bin/omarchy-agent-usage-<agent>   one stdlib-only collector per bundled agent
+docs/                    reference: the usage record format
 tests/                   unittest suites, synthetic data only
 tools/lint-qml           qmllint against the installed shell
 patches/                 fixes for Omarchy's packaged collectors
@@ -29,8 +30,9 @@ You need Omarchy 4, Python 3.11 or newer, and
 [uv](https://docs.astral.sh/uv/) for the linters.
 
 ```bash
-make dev      # copy into ~/.config/omarchy/plugins/ and restart the shell
+make test     # unit tests only (needs Python, not Omarchy)
 make check    # lint (Python, shell, QML), tests, manifest validation
+make dev      # copy into ~/.config/omarchy/plugins/ and restart the shell
 ```
 
 QML changes need `make dev` (the shell does not hot-reload third-party
@@ -45,9 +47,10 @@ exist passes), so open the panel after a QML change.
 
 A collector is a standalone executable Python script, standard library only,
 in the style of Omarchy's own collectors (2-space indent). It writes one record
-to `~/.local/state/omarchy/agents/usage/<agent>.json`; the record contract is in
-Omarchy's agents panel README and in the README's
-[Accuracy](README.md#accuracy) section. Rules every collector keeps:
+to `~/.local/state/omarchy/agents/usage/<agent>.json`. The record format is in
+[docs/usage-record.md](docs/usage-record.md), and the counting conventions are
+in the README's [Accuracy](README.md#accuracy) section. Rules every collector
+keeps:
 
 - **Read-only.** Open SQLite with `?mode=ro` and `PRAGMA query_only=ON`; never
   write into an agent's data directory.

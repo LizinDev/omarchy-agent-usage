@@ -361,8 +361,9 @@ def build_record(root, now=None):
 
 
 def main():
-  parser = argparse.ArgumentParser()
-  parser.add_argument("--stdout", "--print", dest="stdout", action="store_true")
+  parser = argparse.ArgumentParser(description="Write the Copilot usage record for the Omarchy agents panel")
+  parser.add_argument("--print", "--stdout", dest="stdout", action="store_true",
+                      help="print the record instead of writing it")
   # Accepted for parity with the packaged collectors; every run is a full scan.
   parser.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
   parser.add_argument("--limits-only", action="store_true", help=argparse.SUPPRESS)
