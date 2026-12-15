@@ -19,8 +19,9 @@ replaces it in place.
 
 ## What it adds
 
-- **A panel built for many agents.** Every agent sits on a rail down the left
-  edge, ringed by its fullest limit, so you see every agent at once and
+- **A panel built for many agents.** Every agent sits on a rail down the
+  panel's edge (on the same side as the widget in the bar), ringed by its
+  fullest limit, so you see every agent at once and
   nothing truncates. The page beside it opens on today's tokens in large type,
   then the limits with a pace marker and a forecast (what the current pace
   leaves at the reset, or when it runs out), the week as columns, and the
@@ -103,8 +104,8 @@ machine stays off the rail, and with nothing to show the icon leaves the bar.
 
 | Command | Effect |
 |---|---|
-| `omarchy-shell agent-usage open` | Open the panel. |
-| `omarchy-shell agent-usage close` | Close the panel. |
+| `omarchy-shell agent-usage open` (or `show`) | Open the panel. |
+| `omarchy-shell agent-usage close` (or `hide`) | Close the panel. |
 | `omarchy-shell agent-usage toggle` | Open or close the panel. |
 | `omarchy-shell agent-usage refresh` | Run every collector now. Prints `ok`. |
 | `omarchy-shell agent-usage next` | Show the next agent. Prints `ok`. |
@@ -163,14 +164,18 @@ Runs the bundled collectors in parallel, the way Omarchy's
 `omarchy-agent-usage-update` runs the packaged ones, and takes the same flags.
 
 ```
-bin/collect [--force] [--limits-only] [--except <agent>]... [agent...]
+bin/collect [--force] [--limits-only] [--except <agent>]... [--json] [agent...]
+bin/collect --cached [--json] [agent...]
 ```
 
 | Argument | Effect |
 |---|---|
-| `agent...` | Run only these agent ids. Default: every bundled collector. |
+| `agent...` | Run only these agent ids. Default: every bundled collector. An id may use letters, digits, `.`, `_` and `-`. |
 | `--except <agent>` | Skip this agent. Repeat for more. |
 | `--force`, `--limits-only` | Passed to each collector. The bundled collectors accept them and always do a full scan. |
+| `--json` | Print one JSON [run receipt](docs/usage-record.md#run-receipt) on standard output. The collectors' own output goes to standard error. |
+| `--cached` | Run nothing. Print the last-known records as JSON (see [Cached records](#cached-records)). Takes only agent ids and `--json`. |
+| `-h`, `--help` | Print usage and exit `0`. Nothing runs. |
 
 A bundled collector is skipped when Omarchy ships one with the same name in
 `$OMARCHY_PATH/bin` (default `/usr/share/omarchy/bin`).
@@ -179,7 +184,31 @@ A bundled collector is skipped when Omarchy ships one with the same name in
 |---|---|
 | `0` | Every collector that ran succeeded. |
 | `1` | At least one collector failed. Its previous record is kept. |
-| `2` | Bad arguments (`--except` without an agent name). |
+| `2` | Bad arguments: an unknown option, `--except` without an agent name, an invalid agent id, or `--cached` with a run option. One line on standard error. With `--json`, also an error object on standard output. |
+| `3` | `--cached` only: a requested record is missing or invalid. The records that could be read are still printed. |
+
+The run receipt says what happened to every bundled collector. A collector
+that failed is named in `error.message`:
+
+```console
+$ bin/collect --json
+{"schema": 1, "ok": false, "error": {"code": "collector_failed", "message": "Collector failed: copilot."}, "result": {"collectors": [{"id": "copilot", "status": "failed", "exit_code": 1}, {"id": "hermes", "status": "ok", "exit_code": 0}, {"id": "opencode", "status": "owned_by_native", "exit_code": null}], "unmatched": []}}
+```
+
+#### Cached records
+
+`bin/collect --cached` reads the records in
+`$XDG_STATE_HOME/omarchy/agents/usage/`, the ones Omarchy's collectors and the
+bundled ones wrote. It starts no collector, makes no network request and
+writes nothing. Use it to check quota before heavy work. With no agent ids it
+prints every record in the folder.
+
+```console
+$ bin/collect --cached --json claude codex
+{"schema": 1, "ok": false, "error": {"code": "record_unavailable", "message": "No usable record for: codex."}, "result": {"agents": [{"id": "claude", "limits": [{"label": "Session (5-hour)", "percent": 0.53, "resetsAt": "2026-12-15T03:10:00+00:00"}], "limitsFetchedAt": 1797292462433, "stale": false}], "errors": {"codex": "no record"}}}
+```
+
+[docs/usage-record.md](docs/usage-record.md#cached-records) lists every field.
 
 ### `omarchy-agent-usage-<agent>`
 
@@ -197,7 +226,8 @@ python3 bin/omarchy-agent-usage-hermes --print
 | `-h`, `--help` | Show usage. |
 
 Exit code `0` means the record was written or printed. `1` means the source
-could not be read, and the previous record is left in place.
+could not be read, and the previous record is left in place. `2` means bad
+arguments.
 
 | Environment variable | Default | Used by |
 |---|---|---|
@@ -275,8 +305,14 @@ They were found while checking this plugin's numbers.
   the Codex view.
 
 To see why a bundled collector fails, run it with `--print` (see
-[Collectors](#collectors)). The panel logs collector errors to the shell log
-under `agent-usage`.
+[Collectors](#collectors)), or run `bin/collect --json` to see which one
+failed. The panel writes warnings to the shell log under three names:
+
+| Log name | What |
+|---|---|
+| `agents` | Errors from Omarchy's collectors, and records that could not be read. |
+| `agent-usage` | Errors from the bundled collectors (`bin/collect`). |
+| `agents/sync` | Errors from syncing snapshots from other machines. |
 
 ## Development
 

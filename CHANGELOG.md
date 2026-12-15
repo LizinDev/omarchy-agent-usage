@@ -17,6 +17,10 @@ change is in [DEVLOG.md](DEVLOG.md).
 - `tools/lint-qml`, which lints the panel against the installed Omarchy shell.
 - CI on GitHub Actions: the tests on Python 3.11 and 3.14, ruff, shellcheck.
 - CONTRIBUTING.md, issue and pull request templates.
+- `bin/collect --help`, and `--json` for a run receipt that names each
+  collector's status and exit code.
+- `bin/collect --cached [--json] [agent...]`: the last-known records as JSON,
+  without running a collector.
 
 ### Changed
 - The panel is built the first time it opens, not at shell startup (the lazy
@@ -28,6 +32,8 @@ change is in [DEVLOG.md](DEVLOG.md).
   and world-clock icons.
 - IPC goes through the shell's `ShellIpc`, so `omarchy-shell` calls are answered
   over the shell's own socket (about 7 ms) instead of a `qs ipc` client (about 50 ms).
+- `bin/collect` exits with `2` on an unknown option or an invalid agent id. It
+  used to treat an unknown option as an agent name and run nothing.
 
 ### Fixed
 - On light themes the panel no longer tries a `-light.svg` mark that does not

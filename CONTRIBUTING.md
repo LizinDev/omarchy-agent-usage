@@ -12,6 +12,7 @@ Main.qml                 discovers and watches the usage records, runs collector
 Agent.qml                one record's file watcher
 assets/                  agent marks: <id>.svg; white marks also ship <id>-light.svg for light surfaces
 bin/collect              runs the bundled collectors, like omarchy-agent-usage-update
+bin/cached_records.py    prints the saved records for bin/collect --cached
 bin/omarchy-agent-usage-<agent>   one stdlib-only collector per bundled agent
 docs/                    reference: the usage record format
 tests/                   unittest suites, synthetic data only

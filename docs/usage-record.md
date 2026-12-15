@@ -107,6 +107,8 @@ Some collectors add fields of their own:
 | `retryAdvised` | boolean | Omarchy's `claude`, `codex`, `agy` | `true` when the failure looked temporary (network, rate limit). |
 | `resetCredits` | object | Omarchy's `codex` | Codex reset credits: `available` (integer), `nextExpiresAt` (ISO 8601). |
 | `premiumRequests30d` | number | bundled `copilot` | Copilot premium requests in the last 30 days, from the session accounting. |
+| `balance` | object | prepaid agents | A credit ledger instead of rate limits: `remaining` and `funded` (numbers), `spent` (number), `currency` (string, default `USD`), `estimated` (boolean). The panel shows it in place of limits. A record whose `remaining` is missing or negative is treated as having no balance. |
+| `scope` | string | collectors whose numbers come from an account | `"device"` (the default) or `"account"`. When syncing from other machines, device numbers are added up and account numbers take the largest value, so a shared account is not counted twice. |
 
 Collectors can add other fields (newer Omarchy collectors write `accounts`, for
 example). A reader should ignore fields it does not know.
@@ -130,3 +132,76 @@ example). A reader should ignore fields it does not know.
   place.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md#collectors) has the full rules.
+
+## Run receipt
+
+`bin/collect --json` prints one JSON object on standard output when the run
+ends:
+
+```json
+{
+  "schema": 1,
+  "ok": false,
+  "error": {"code": "collector_failed", "message": "Collector failed: copilot."},
+  "result": {
+    "collectors": [
+      {"id": "copilot", "status": "failed", "exit_code": 1},
+      {"id": "hermes", "status": "ok", "exit_code": 0},
+      {"id": "opencode", "status": "owned_by_native", "exit_code": null}
+    ],
+    "unmatched": []
+  }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | integer | Output version. Always `1`. |
+| `ok` | boolean | `true` when every collector that ran succeeded. |
+| `error` | object, only when `ok` is `false` | `code` and `message`, a plain sentence. `collector_failed` names the failed collectors. `usage` means bad arguments (exit `2`, no `result`). |
+| `result.collectors` | array | One entry per bundled collector, by id. |
+| `result.collectors[].id` | string | The agent id. |
+| `result.collectors[].status` | string | `ok`, `failed`, `excluded` (left out by `--except` or by naming other agents) or `owned_by_native` (Omarchy ships this collector, so the bundled one stepped aside). |
+| `result.collectors[].exit_code` | integer or null | The collector's exit code. `null` when it did not run. |
+| `result.unmatched` | array of strings | Agent ids you named that match no bundled collector, such as `claude`. |
+
+## Cached records
+
+`bin/collect --cached [--json] [agent...]` prints the records in the usage
+folder without running a collector:
+
+```json
+{
+  "schema": 1,
+  "ok": false,
+  "error": {"code": "record_unavailable", "message": "No usable record for: codex."},
+  "result": {
+    "agents": [
+      {
+        "id": "claude",
+        "limits": [
+          {"label": "Session (5-hour)", "percent": 0.53, "resetsAt": "2026-12-15T03:10:00+00:00"}
+        ],
+        "limitsFetchedAt": 1797292462433,
+        "stale": false
+      }
+    ],
+    "errors": {"codex": "no record"}
+  }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | integer | Output version. Always `1`. |
+| `ok` | boolean | `true` when every requested record was read. |
+| `error` | object, only when `ok` is `false` | `code` (`record_unavailable`, or `usage` for bad arguments) and `message`. |
+| `result.agents` | array | One entry per record that was read, in the order asked (by id when no agent was named). |
+| `result.agents[].id` | string | The agent id. |
+| `result.agents[].limits` | array of [limits](#limit-fields) | As written in the record. |
+| `result.agents[].limitsFetchedAt` | integer or null | When the provider last answered, in Unix milliseconds. `null` when the record does not say. The bundled collectors do not write it, so theirs is always `null`. This is the provider's time, not the file's: use it to judge how old the limits are. |
+| `result.agents[].stale` | boolean | `true` when the record says its limits came from a cache (`limitsStale` or `stale`). |
+| `result.errors` | object | Agent id to reason: `no record`, or `invalid record: <why>`. A record is invalid when it is not JSON, its `id` does not match the file name, or `limits` is not a list of objects. |
+
+The exit code is `0` when every requested record was read and `3` when one is
+missing or invalid.

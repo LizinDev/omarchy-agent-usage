@@ -3,28 +3,87 @@
 # Runs the collectors bundled with this plugin the way omarchy-agent-usage-update
 # runs the packaged ones: in parallel, one per agent, each writing its own record
 # to ~/.local/state/omarchy/agents/usage/ (a collector that fails keeps its last
-# good record). Same flags as the packaged runner.
-#
-# usage: collect [--force] [--limits-only] [--except <agent>]... [agent...]
+# good record). Same flags as the packaged runner, plus --json for a run receipt
+# and --cached to read the last-known records without running anything.
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+usage() {
+  cat <<'EOF'
+usage: collect [--force] [--limits-only] [--except <agent>]... [--json] [agent...]
+       collect --cached [--json] [agent...]
+
+Run the collectors bundled with this plugin. Each writes its usage record to
+$XDG_STATE_HOME/omarchy/agents/usage/<agent>.json.
+
+  agent...           run only these agent ids (default: every bundled collector)
+  --except <agent>   skip this agent; repeat for more
+  --force            passed to each collector
+  --limits-only      passed to each collector
+  --json             print one JSON receipt: the status of every bundled collector
+  --cached           run nothing; print the last-known records as JSON
+                     (default: every record in the folder)
+  -h, --help         show this help and exit
+
+Exit codes: 0 success, 1 a collector failed, 2 bad arguments,
+3 (--cached) a requested record is missing or invalid.
+EOF
+}
+
+# Help and --json are looked up before parsing, so `--help` never runs anything
+# and a usage error after --json still answers in JSON.
+json=0
+for arg in "$@"; do
+  case "$arg" in
+  -h | --help) usage; exit 0 ;;
+  --json) json=1 ;;
+  esac
+done
+
+usage_error() {
+  echo "collect: $1" >&2
+  if (( json )); then
+    printf '{"schema": 1, "ok": false, "error": {"code": "usage", "message": "%s"}}\n' "$2"
+  fi
+  exit 2
+}
+
+# Agent ids name files, so they stay plain; this also keeps the JSON below
+# free of characters that need escaping.
+valid_id() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; }
+
 flags=()
 only=()
+cached=0
 declare -A excluded
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
   --force | --limits-only) flags+=("$1") ;;
+  --json) ;;
+  --cached) cached=1 ;;
   --except)
-    [[ -n ${2-} && $2 != -* ]] || { echo "collect: --except needs an agent name" >&2; exit 2; }
+    [[ -n ${2-} && $2 != -* ]] || usage_error "--except needs an agent name" "--except needs an agent name."
+    valid_id "$2" || usage_error "invalid agent id after --except" "Invalid agent id after --except."
     excluded[$2]=1
     shift
     ;;
-  *) only+=("$1") ;;
+  -*) usage_error "unknown option: $1 (see --help)" "Unknown option. Run collect --help." ;;
+  *)
+    valid_id "$1" || usage_error "invalid agent id: $1" "Invalid agent id."
+    only+=("$1")
+    ;;
   esac
   shift
 done
+
+usage_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/agents/usage"
+
+if (( cached )); then
+  (( ${#flags[@]} == 0 && ${#excluded[@]} == 0 )) ||
+    usage_error "--cached takes only agent ids and --json" "--cached takes only agent ids and --json."
+  exec python3 -I "$dir/cached_records.py" "$usage_dir" "${only[@]}"
+fi
 
 wanted() {
   local agent="$1" candidate
@@ -42,18 +101,61 @@ wanted() {
 # steps aside instead of fighting it for the same file.
 native="${OMARCHY_PATH:-/usr/share/omarchy}/bin"
 
-pids=()
+agents=()
+declare -A state pid_of
 for collector in "$dir"/omarchy-agent-usage-*; do
   [[ -f $collector ]] || continue
   agent="${collector##*/omarchy-agent-usage-}"
-  wanted "$agent" || continue
-  [[ -e $native/omarchy-agent-usage-$agent ]] && continue
-  python3 "$collector" "${flags[@]}" &
-  pids+=($!)
+  agents+=("$agent")
+  if ! wanted "$agent"; then
+    state[$agent]=excluded
+  elif [[ -e $native/omarchy-agent-usage-$agent ]]; then
+    state[$agent]=owned_by_native
+  elif (( json )); then
+    # The receipt is the only thing on stdout; a collector's own output
+    # (with --json there is none unless it breaks) goes to stderr.
+    python3 "$collector" "${flags[@]}" >&2 &
+    pid_of[$agent]=$!
+  else
+    python3 "$collector" "${flags[@]}" &
+    pid_of[$agent]=$!
+  fi
 done
 
 status=0
-for pid in "${pids[@]}"; do
-  wait "$pid" || status=1
+declare -A code
+for agent in "${!pid_of[@]}"; do
+  wait "${pid_of[$agent]}"
+  code[$agent]=$?
+  if [[ ${code[$agent]} == 0 ]]; then
+    state[$agent]=ok
+  else
+    state[$agent]=failed
+    status=1
+  fi
 done
+
+(( json )) || exit $status
+
+entries=()
+failed=()
+for agent in "${agents[@]}"; do
+  exit_code=null
+  [[ -n ${code[$agent]-} ]] && exit_code=${code[$agent]}
+  [[ ${state[$agent]} == failed ]] && failed+=("$agent")
+  entries+=("{\"id\": \"$agent\", \"status\": \"${state[$agent]}\", \"exit_code\": $exit_code}")
+done
+unmatched=()
+for name in "${only[@]}"; do
+  [[ -n ${state[$name]-} ]] || unmatched+=("\"$name\"")
+done
+
+join() { local out; out=$(printf '%s, ' "$@"); echo "${out%, }"; }
+result="{\"collectors\": [$(join "${entries[@]}")], \"unmatched\": [$(join "${unmatched[@]}")]}"
+if (( status == 0 )); then
+  printf '{"schema": 1, "ok": true, "result": %s}\n' "$result"
+else
+  printf '{"schema": 1, "ok": false, "error": {"code": "collector_failed", "message": "Collector failed: %s."}, "result": %s}\n' \
+    "$(IFS=' '; echo "${failed[*]}")" "$result"
+fi
 exit $status
