@@ -163,7 +163,7 @@ ends:
 | `result.collectors[].id` | string | The agent id. |
 | `result.collectors[].status` | string | `ok`, `failed`, `excluded` (left out by `--except` or by naming other agents) or `owned_by_native` (Omarchy ships this collector, so the bundled one stepped aside). |
 | `result.collectors[].exit_code` | integer or null | The collector's exit code. `null` when it did not run. |
-| `result.unmatched` | array of strings | Agent ids you named that match no bundled collector, such as `claude`. |
+| `result.unmatched` | array of strings | Agent ids you named that match no bundled collector, such as `claude`. Each id appears once. |
 
 ## Cached records
 
@@ -195,13 +195,16 @@ folder without running a collector:
 |---|---|---|
 | `schema` | integer | Output version. Always `1`. |
 | `ok` | boolean | `true` when every requested record was read. |
-| `error` | object, only when `ok` is `false` | `code` (`record_unavailable`, or `usage` for bad arguments) and `message`. |
+| `error` | object, only when `ok` is `false` | `code` and `message`, a plain sentence. `record_unavailable`: a requested record is missing or invalid (exit `3`). `storage_unavailable`: the record folder cannot be read, for example because the path is a file (exit `1`, no `result`). `usage`: bad arguments (exit `2`, no `result`); the message names the bad argument. |
 | `result.agents` | array | One entry per record that was read, in the order asked (by id when no agent was named). |
 | `result.agents[].id` | string | The agent id. |
 | `result.agents[].limits` | array of [limits](#limit-fields) | As written in the record. |
-| `result.agents[].limitsFetchedAt` | integer or null | When the provider last answered, in Unix milliseconds. `null` when the record does not say. The bundled collectors do not write it, so theirs is always `null`. This is the provider's time, not the file's: use it to judge how old the limits are. |
+| `result.agents[].limitsFetchedAt` | integer or null | When the provider last answered, in Unix milliseconds. `null` when the record does not say or the value is not a time (not a positive number, or after the year 9999). The bundled collectors do not write it, so theirs is always `null`. This is the provider's time, not the file's: use it to judge how old the limits are. |
 | `result.agents[].stale` | boolean | `true` when the record says its limits came from a cache (`limitsStale` or `stale`). |
 | `result.errors` | object | Agent id to reason: `no record`, or `invalid record: <why>`. A record is invalid when it is not JSON, its `id` does not match the file name, or `limits` is not a list of objects. |
 
-The exit code is `0` when every requested record was read and `3` when one is
-missing or invalid.
+The exit code is `0` when every requested record was read (also when the
+folder does not exist yet, with an empty result), `1` when the folder cannot be
+read, `2` for bad arguments and `3` when a requested record is missing or
+invalid. A bad record only adds its own entry to `result.errors`: the other
+records are still printed.

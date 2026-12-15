@@ -25,25 +25,32 @@ $XDG_STATE_HOME/omarchy/agents/usage/<agent>.json.
                      (default: every record in the folder)
   -h, --help         show this help and exit
 
-Exit codes: 0 success, 1 a collector failed, 2 bad arguments,
-3 (--cached) a requested record is missing or invalid.
+Exit codes: 0 success, 1 a collector failed (--cached: the record folder
+cannot be read), 2 bad arguments, 3 (--cached) a requested record is missing
+or invalid. With --json or --cached, a usage error also prints one JSON error.
 EOF
 }
 
-# Help and --json are looked up before parsing, so `--help` never runs anything
-# and a usage error after --json still answers in JSON.
+# Help, --json and --cached are looked up before parsing, so `--help` never
+# runs anything and a usage error before or after --json or --cached (whose
+# output is always JSON) still answers in JSON.
 json=0
+cached=0
 for arg in "$@"; do
   case "$arg" in
   -h | --help) usage; exit 0 ;;
   --json) json=1 ;;
+  --cached) cached=1 ;;
   esac
 done
 
+# One line on stderr; with --json or --cached also one JSON error object on
+# stdout. The message can hold any argument, so Python escapes it.
 usage_error() {
   echo "collect: $1" >&2
-  if (( json )); then
-    printf '{"schema": 1, "ok": false, "error": {"code": "usage", "message": "%s"}}\n' "$2"
+  if (( json || cached )); then
+    python3 -I -c 'import json, sys; m = sys.argv[1]
+print(json.dumps({"schema": 1, "ok": False, "error": {"code": "usage", "message": m[:1].upper() + m[1:] + "."}}))' "$1"
   fi
   exit 2
 }
@@ -54,23 +61,21 @@ valid_id() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; }
 
 flags=()
 only=()
-cached=0
 declare -A excluded
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
   --force | --limits-only) flags+=("$1") ;;
-  --json) ;;
-  --cached) cached=1 ;;
+  --json | --cached) ;;
   --except)
-    [[ -n ${2-} && $2 != -* ]] || usage_error "--except needs an agent name" "--except needs an agent name."
-    valid_id "$2" || usage_error "invalid agent id after --except" "Invalid agent id after --except."
+    [[ -n ${2-} && $2 != -* ]] || usage_error "--except needs an agent name"
+    valid_id "$2" || usage_error "invalid agent id after --except: $2"
     excluded[$2]=1
     shift
     ;;
-  -*) usage_error "unknown option: $1 (see --help)" "Unknown option. Run collect --help." ;;
+  -*) usage_error "unknown option: $1 (see --help)" ;;
   *)
-    valid_id "$1" || usage_error "invalid agent id: $1" "Invalid agent id."
+    valid_id "$1" || usage_error "invalid agent id: $1"
     only+=("$1")
     ;;
   esac
@@ -81,7 +86,7 @@ usage_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/agents/usage"
 
 if (( cached )); then
   (( ${#flags[@]} == 0 && ${#excluded[@]} == 0 )) ||
-    usage_error "--cached takes only agent ids and --json" "--cached takes only agent ids and --json."
+    usage_error "--cached takes only agent ids and --json"
   exec python3 -I "$dir/cached_records.py" "$usage_dir" "${only[@]}"
 fi
 
@@ -146,8 +151,11 @@ for agent in "${agents[@]}"; do
   entries+=("{\"id\": \"$agent\", \"status\": \"${state[$agent]}\", \"exit_code\": $exit_code}")
 done
 unmatched=()
+declare -A listed
 for name in "${only[@]}"; do
-  [[ -n ${state[$name]-} ]] || unmatched+=("\"$name\"")
+  [[ -n ${state[$name]-} || -n ${listed[$name]-} ]] && continue
+  listed[$name]=1
+  unmatched+=("\"$name\"")
 done
 
 join() { local out; out=$(printf '%s, ' "$@"); echo "${out%, }"; }

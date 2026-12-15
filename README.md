@@ -183,8 +183,8 @@ A bundled collector is skipped when Omarchy ships one with the same name in
 | Exit code | Meaning |
 |---|---|
 | `0` | Every collector that ran succeeded. |
-| `1` | At least one collector failed. Its previous record is kept. |
-| `2` | Bad arguments: an unknown option, `--except` without an agent name, an invalid agent id, or `--cached` with a run option. One line on standard error. With `--json`, also an error object on standard output. |
+| `1` | At least one collector failed. Its previous record is kept. With `--cached`: the record folder cannot be read, for example because the path is a file (error code `storage_unavailable`). A folder that does not exist yet is not an error. |
+| `2` | Bad arguments: an unknown option, `--except` without an agent name, an invalid agent id, or `--cached` with a run option. One line on standard error. With `--json` or `--cached`, also an error object on standard output. |
 | `3` | `--cached` only: a requested record is missing or invalid. The records that could be read are still printed. |
 
 The run receipt says what happened to every bundled collector. A collector

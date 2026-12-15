@@ -20,7 +20,8 @@ change is in [DEVLOG.md](DEVLOG.md).
 - `bin/collect --help`, and `--json` for a run receipt that names each
   collector's status and exit code.
 - `bin/collect --cached [--json] [agent...]`: the last-known records as JSON,
-  without running a collector.
+  without running a collector. Its usage errors are JSON too, and it exits `1`
+  with `storage_unavailable` when the record folder cannot be read.
 
 ### Changed
 - The panel is built the first time it opens, not at shell startup (the lazy

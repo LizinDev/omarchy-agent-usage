@@ -197,7 +197,8 @@ class CollectorTests(unittest.TestCase):
     target.write_text("old-record\n", encoding="utf-8")
     self.sessions.chmod(0)
     env = os.environ.copy()
-    env.update({"COPILOT_HOME": str(self.home), "XDG_STATE_HOME": str(state)})
+    # No PATH: should the scan not fail first, the quota step finds no `gh`.
+    env.update({"COPILOT_HOME": str(self.home), "XDG_STATE_HOME": str(state), "PATH": ""})
     try:
       proc = subprocess.run([sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True)
     finally:

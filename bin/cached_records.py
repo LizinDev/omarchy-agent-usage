@@ -5,22 +5,36 @@ arguments first. argv: <usage dir> [agent...]. With no agent, every record in
 the folder is read.
 
 Prints one JSON object (docs/usage-record.md, "Cached records"). Exit 0 when
-every requested record was read, 3 when one is missing or invalid.
+every requested record was read, 1 when the folder cannot be read, 3 when a
+requested record is missing or invalid.
 """
 
 import json
 import math
+import os
+import stat
 import sys
 from pathlib import Path
 
+EXIT_STORAGE = 1
 EXIT_UNAVAILABLE = 3
+
+# Unix milliseconds of 9999-12-31T23:59:59Z. A larger time is not a real
+# observation, and bounding it keeps huge integers away from float math.
+MAX_STAMP_MS = 253402300799999
+
+
+class StorageError(Exception):
+  pass
 
 
 def observed_at(record: dict) -> int | None:
   # The provider's own answer time, never the file's mtime: a collector that
   # rewrites old cached limits must not make them look fresh.
   stamp = record.get("limitsFetchedAt")
-  if type(stamp) not in (int, float) or not math.isfinite(stamp) or stamp <= 0:
+  if type(stamp) is float and not math.isfinite(stamp):
+    return None
+  if type(stamp) not in (int, float) or not 0 < stamp <= MAX_STAMP_MS:
     return None
   return int(stamp)
 
@@ -31,6 +45,8 @@ def read_record(path: Path, agent: str) -> dict:
     json.dumps(record, allow_nan=False)  # NaN and Infinity are not JSON
   except FileNotFoundError:
     raise LookupError("no record") from None
+  except RecursionError:
+    raise ValueError("invalid record: nested too deeply") from None
   except (OSError, UnicodeError, ValueError) as exc:
     raise ValueError(f"invalid record: {exc}") from None
   if not isinstance(record, dict) or record.get("id") != agent:
@@ -46,11 +62,31 @@ def read_record(path: Path, agent: str) -> dict:
   }
 
 
+def saved_agents(folder: Path) -> list[str] | None:
+  """Agent ids with a record in the folder; None when the folder does not exist."""
+  try:
+    if not stat.S_ISDIR(folder.stat().st_mode):
+      raise StorageError(f"{folder} is not a directory")
+    with os.scandir(folder) as entries:
+      names = [entry.name for entry in entries]
+  except FileNotFoundError:
+    return None
+  except OSError as exc:
+    raise StorageError(f"{folder}: {exc.strerror or exc}") from None
+  return sorted(name[:-5] for name in names if name.endswith(".json") and not name.startswith("."))
+
+
 def main(argv: list[str]) -> int:
   folder = Path(argv[0])
   agents = list(dict.fromkeys(argv[1:]))
-  if not agents and folder.is_dir():
-    agents = sorted(p.stem for p in folder.glob("*.json") if not p.name.startswith("."))
+  try:
+    found = saved_agents(folder)
+  except StorageError as exc:
+    error = {"code": "storage_unavailable", "message": f"Cannot read the record folder: {exc}."}
+    print(json.dumps({"schema": 1, "ok": False, "error": error}))
+    return EXIT_STORAGE
+  if not agents:
+    agents = found or []
   result: dict = {"agents": [], "errors": {}}
   for agent in agents:
     try:

@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -9,44 +10,9 @@ from pathlib import Path
 RUNNER = Path(__file__).resolve().parents[1] / "bin" / "collect"
 
 
-class CollectRunnerTests(unittest.TestCase):
-  """bin/collect, against an empty home: no agent data, no network."""
-
-  def run_collect(self, *args, native=()):
-    with tempfile.TemporaryDirectory() as tmp:
-      tmp = Path(tmp)
-      (tmp / "omarchy" / "bin").mkdir(parents=True)
-      for agent in native:
-        (tmp / "omarchy" / "bin" / f"omarchy-agent-usage-{agent}").touch()
-      env = dict(os.environ, HOME=str(tmp / "home"), XDG_STATE_HOME=str(tmp / "state"),
-                 XDG_DATA_HOME=str(tmp / "data"), OMARCHY_PATH=str(tmp / "omarchy"),
-                 HERMES_HOME=str(tmp / "hermes"), COPILOT_HOME=str(tmp / "copilot"))
-      subprocess.run(["bash", str(RUNNER), *args], env=env, capture_output=True, timeout=60)
-      usage = tmp / "state" / "omarchy" / "agents" / "usage"
-      return sorted(p.stem for p in usage.glob("*.json")) if usage.is_dir() else []
-
-  def test_every_bundled_collector_runs(self):
-    # Copilot has no session directory here, so it fails and writes nothing,
-    # exactly as it keeps a last good record when its source is unreadable.
-    self.assertEqual(self.run_collect(), ["hermes", "opencode"])
-
-  def test_a_collector_omarchy_ships_takes_over_its_record(self):
-    self.assertEqual(self.run_collect(native=("opencode",)), ["hermes"])
-
-  def test_except_and_named_agents_follow_the_packaged_runner(self):
-    self.assertEqual(self.run_collect("--except", "hermes"), ["opencode"])
-    self.assertEqual(self.run_collect("hermes"), ["hermes"])
-
-
-  def test_except_without_an_agent_is_a_usage_error(self):
-    for args in (["--except"], ["--except", "--limits-only"]):
-      proc = subprocess.run(["bash", str(RUNNER), *args], capture_output=True, text=True, timeout=60)
-      self.assertEqual(proc.returncode, 2, args)
-      self.assertIn("needs an agent name", proc.stderr)
-
-
 class CollectInterfaceTests(unittest.TestCase):
-  """--help, --json and --cached, with stub collectors copied next to bin/collect."""
+  """bin/collect with stub collectors copied next to it. No real collector runs
+  and every home, state and Omarchy path points into a temporary folder."""
 
   STUB = (
     "import os, pathlib, sys\n"
@@ -175,6 +141,89 @@ class CollectInterfaceTests(unittest.TestCase):
     self.assertEqual(proc.returncode, 0)
     self.assertEqual(json.loads(proc.stdout)["result"], {"agents": [], "errors": {}})
 
+
+  def test_every_bundled_collector_runs(self):
+    self.assertEqual(self.collect().returncode, 0)
+    self.assertEqual(self.ran(), ["copilot", "hermes", "opencode"])
+
+  def test_a_collector_omarchy_ships_takes_over_its_record(self):
+    (self.bin.parent / "omarchy" / "bin" / "omarchy-agent-usage-opencode").touch()
+    self.assertEqual(self.collect().returncode, 0)
+    self.assertEqual(self.ran(), ["copilot", "hermes"])
+
+  def test_except_and_named_agents_follow_the_packaged_runner(self):
+    self.assertEqual(self.collect("--except", "hermes").returncode, 0)
+    self.assertEqual(self.ran(), ["copilot", "opencode"])
+    for mark in self.marks.iterdir():
+      mark.unlink()
+    self.assertEqual(self.collect("hermes").returncode, 0)
+    self.assertEqual(self.ran(), ["hermes"])
+
+  def test_except_without_an_agent_is_a_usage_error(self):
+    for args in (["--except"], ["--except", "--limits-only"]):
+      proc = self.collect(*args)
+      self.assertEqual(proc.returncode, 2, args)
+      self.assertIn("needs an agent name", proc.stderr)
+    self.assertEqual(self.ran(), [])
+
+  def test_usage_error_json_names_the_argument(self):
+    proc = self.collect("--json", '--bo"g\\us')
+    self.assertEqual(proc.returncode, 2)
+    self.assertEqual(json.loads(proc.stdout), {"schema": 1, "ok": False, "error": {
+      "code": "usage", "message": 'Unknown option: --bo"g\\us (see --help).'}})
+
+  def test_cached_usage_error_is_json_without_json_flag(self):
+    for args in (["--cached", "--force"], ["--force", "--cached"], ["--cached", "../x"], ["--bogus", "--cached"]):
+      proc = self.collect(*args)
+      self.assertEqual(proc.returncode, 2, args)
+      self.assertEqual(proc.stderr.count("\n"), 1, args)
+      out = json.loads(proc.stdout)
+      self.assertEqual((out["ok"], out["error"]["code"]), (False, "usage"), args)
+      self.assertNotIn("result", out)
+    self.assertIn("--bogus", json.loads(self.collect("--cached", "--bogus").stdout)["error"]["message"])
+    self.assertEqual(self.ran(), [])
+
+  def test_json_receipt_lists_an_unmatched_id_once(self):
+    proc = self.collect("--json", "claude", "hermes", "claude", "hermes")
+    self.assertEqual(proc.returncode, 0, proc.stderr)
+    self.assertEqual(json.loads(proc.stdout)["result"]["unmatched"], ["claude"])
+
+  def test_cached_storage_that_is_not_a_folder_is_an_error(self):
+    state = Path(self.tmp.name) / "state-file"
+    state.write_text("")
+    for env in ({"XDG_STATE_HOME": str(state)}, {"XDG_STATE_HOME": "/dev/null"}):
+      for args in (["--cached"], ["--cached", "--json", "hermes"]):
+        proc = self.collect(*args, **env)
+        self.assertEqual(proc.returncode, 1, (env, args))
+        out = json.loads(proc.stdout)
+        self.assertEqual((out["ok"], out["error"]["code"]), (False, "storage_unavailable"), (env, args))
+        self.assertNotIn("result", out)
+    self.usage.parent.mkdir(parents=True)
+    self.usage.write_text("")
+    self.assertEqual(self.collect("--cached").returncode, 1)
+
+  @unittest.skipIf(os.geteuid() == 0, "root reads any folder")
+  def test_cached_unreadable_folder_is_an_error(self):
+    self.record("hermes")
+    self.usage.chmod(0)
+    try:
+      proc = self.collect("--cached")
+    finally:
+      self.usage.chmod(stat.S_IRWXU)
+    self.assertEqual(proc.returncode, 1)
+    self.assertEqual(json.loads(proc.stdout)["error"]["code"], "storage_unavailable")
+
+  def test_cached_bad_record_does_not_hide_the_others(self):
+    self.record("hermes", limitsFetchedAt=1765000000000)
+    (self.usage / "opencode.json").write_text('{"id": "opencode", "limits": [], "limitsFetchedAt": 1' + "0" * 400 + "}")
+    self.record("claude", limitsFetchedAt=1e300)
+    (self.usage / "copilot.json").write_text('{"id": "copilot", "limits": [], "x": ' + "[" * 100000 + "]" * 100000 + "}")
+    proc = self.collect("--cached")
+    self.assertEqual(proc.returncode, 3, proc.stderr)
+    out = json.loads(proc.stdout)
+    self.assertEqual([(a["id"], a["limitsFetchedAt"]) for a in out["result"]["agents"]],
+                     [("claude", None), ("hermes", 1765000000000), ("opencode", None)])
+    self.assertEqual(out["result"]["errors"], {"copilot": "invalid record: nested too deeply"})
 
 if __name__ == "__main__":
   unittest.main()
