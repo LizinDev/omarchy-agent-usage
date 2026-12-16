@@ -114,15 +114,15 @@ for collector in "$dir"/omarchy-agent-usage-*; do
   agents+=("$agent")
   if ! wanted "$agent"; then
     state[$agent]=excluded
-  elif [[ -e $native/omarchy-agent-usage-$agent ]]; then
+  elif [[ -f $native/omarchy-agent-usage-$agent && -x $native/omarchy-agent-usage-$agent ]]; then
     state[$agent]=owned_by_native
   elif (( json )); then
     # The receipt is the only thing on stdout; a collector's own output
     # (with --json there is none unless it breaks) goes to stderr.
-    python3 "$collector" "${flags[@]}" >&2 &
+    timeout -k 5 120 python3 -I "$collector" "${flags[@]}" >&2 &
     pid_of[$agent]=$!
   else
-    python3 "$collector" "${flags[@]}" &
+    timeout -k 5 120 python3 -I "$collector" "${flags[@]}" &
     pid_of[$agent]=$!
   fi
 done

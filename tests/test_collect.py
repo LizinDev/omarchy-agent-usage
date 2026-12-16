@@ -87,7 +87,8 @@ class CollectInterfaceTests(unittest.TestCase):
     self.assertEqual((self.marks / "hermes").read_text(), "--limits-only")
 
   def test_json_receipt(self):
-    (self.bin.parent / "omarchy" / "bin" / "omarchy-agent-usage-opencode").touch()
+    native = self.bin.parent / "omarchy/bin/omarchy-agent-usage-opencode"
+    native.touch(mode=0o755)
     proc = self.collect("--json", "--force", "--except", "copilot", "hermes", "opencode", "claude")
     self.assertEqual(proc.returncode, 0, proc.stderr)
     out = json.loads(proc.stdout)
@@ -151,12 +152,22 @@ class CollectInterfaceTests(unittest.TestCase):
   def test_bundle_ships_the_expected_collectors(self):
     self.assertEqual(bundled_collectors(), BUNDLED)
 
+  def test_directory_cannot_own_a_record(self):
+    (self.bin.parent / "omarchy/bin/omarchy-agent-usage-hermes").mkdir()
+    self.assertEqual(self.collect("hermes").returncode, 0)
+    self.assertEqual(self.ran(), ["hermes"])
+
+  def test_collector_runs_in_isolated_python(self):
+    (self.bin / "omarchy-agent-usage-hermes").write_text("import sys; sys.exit(not sys.flags.isolated)")
+    self.assertEqual(self.collect("hermes").returncode, 0)
+
   def test_every_bundled_collector_runs(self):
     self.assertEqual(self.collect().returncode, 0)
     self.assertEqual(self.ran(), bundled_collectors())
 
   def test_a_collector_omarchy_ships_takes_over_its_record(self):
-    (self.bin.parent / "omarchy" / "bin" / "omarchy-agent-usage-opencode").touch()
+    native = self.bin.parent / "omarchy/bin/omarchy-agent-usage-opencode"
+    native.touch(mode=0o755)
     self.assertEqual(self.collect().returncode, 0)
     self.assertEqual(self.ran(), ["copilot", "hermes"])
 

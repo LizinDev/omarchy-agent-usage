@@ -48,6 +48,10 @@ class HermesTests(unittest.TestCase):
     self.env = mock.patch.dict(os.environ, {"HERMES_HOME": str(self.home), "XDG_STATE_HOME": str(Path(self.tmp.name) / "state")})
     self.env.start()
 
+  def test_inaccessible_source_fails_refresh(self):
+    with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.db)}), self.assertRaises(NotADirectoryError):
+      COLLECTOR.build_record()
+
   def tearDown(self):
     self.env.stop()
     self.conn.close()

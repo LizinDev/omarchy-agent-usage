@@ -1,6 +1,6 @@
 --- /usr/bin/omarchy-agent-usage-codex	2026-10-25 14:59:03.652999386 -0300
 +++ /usr/bin/omarchy-agent-usage-codex	2026-10-25 14:59:03.671890210 -0300
-@@ -495,6 +495,30 @@
+@@ -495,6 +495,35 @@
    raise TimeoutError(method)
  
  
@@ -10,28 +10,33 @@
 +
 +
 +def await_answers(proc, request_ids, timeout=8):
++  import os
 +  answers = {}
-+  deadline = time.time() + timeout
-+  while time.time() < deadline and len(answers) < len(request_ids):
-+    ready, _, _ = select.select([proc.stdout], [], [], 0.25)
-+    if not ready:
-+      continue
-+    line = proc.stdout.readline()
-+    if not line:
++  pending = bytearray()
++  deadline = time.monotonic() + timeout
++  while len(answers) < len(request_ids):
++    remaining = deadline - time.monotonic()
++    if remaining <= 0 or not select.select([proc.stdout], [], [], remaining)[0]:
 +      break
-+    try:
-+      message = json.loads(line)
-+    except Exception:
-+      continue
-+    if message.get("id") in request_ids:
-+      answers[message["id"]] = message
++    chunk = os.read(proc.stdout.fileno(), 65536)
++    if not chunk:
++      break
++    pending.extend(chunk)
++    *lines, pending = pending.split(b"\n")
++    for line in lines:
++      try:
++        message = json.loads(line)
++      except (ValueError, UnicodeError):
++        continue
++      if isinstance(message, dict) and isinstance(message.get("id"), int) and message["id"] in request_ids:
++        answers[message["id"]] = message
 +  return answers
 +
 +
  def limit_window(window):
    if not isinstance(window, dict):
      return None
-@@ -544,8 +568,18 @@
+@@ -544,8 +573,18 @@
      rpc_request(proc, 1, "initialize", {"clientInfo": {"name": "omarchy-agent-usage", "version": "1"}}, timeout=8)
      proc.stdin.write(json.dumps({"method": "initialized", "params": {}}) + "\n")
      proc.stdin.flush()

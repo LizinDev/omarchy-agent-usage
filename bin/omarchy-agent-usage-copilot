@@ -101,6 +101,8 @@ def empty_bucket():
 def session_files(root):
   try:
     entries = list(os.scandir(root))
+  except FileNotFoundError:
+    raise
   except OSError as exc:
     raise SourceReadError(f"cannot read Copilot session directory: {exc.strerror or exc}") from exc
   files = []
@@ -314,13 +316,17 @@ def fetch_quota():
       raise RuntimeError("GitHub authentication missing")
     request = urllib.request.Request(
       QUOTA_URL,
-      headers={"Authorization": f"token {token}", "Accept": "application/json"},
+      headers={"Accept": "application/json"},
     )
+    request.add_unredirected_header("Authorization", f"token {token}")
     with urllib.request.urlopen(request, timeout=8) as response:
-      payload = json.load(response)
+      body = response.read(262144 + 1)
+    if len(body) > 262144:
+      raise ValueError("quota response too large")
+    payload = json.loads(body)
     return parse_quota_response(payload)
   except Exception as exc:
-    reason = str(exc).splitlines()[0][:100] or exc.__class__.__name__
+    reason = (str(exc).splitlines() or [exc.__class__.__name__])[0][:100]
     empty["usageStatusText"] = f"Copilot limits unavailable: {reason}"
     return empty
 
@@ -344,16 +350,22 @@ def write_record(path, record):
 
 
 def build_record(root, now=None):
-  stats = collect_local(root, now=now)
-  quota = fetch_quota()
+  try:
+    stats = collect_local(root, now=now)
+  except FileNotFoundError:
+    ready = False
+    stats = {}
+  else:
+    ready = True
+  quota = fetch_quota() if ready else {"tierLabel": "", "limits": [], "usageStatusText": "", "authHelpText": ""}
   record = {
     "schemaVersion": 1,
     "id": AGENT_ID,
     "name": AGENT_NAME,
     "updatedAt": datetime.now(UTC).isoformat(),
-    "ready": True,
+    "ready": ready,
     "hasLocalStats": bool(stats.get("totalSessions")),
-    "hasPromptStats": True,
+    "hasPromptStats": ready,
   }
   record.update(stats)
   record.update(quota)

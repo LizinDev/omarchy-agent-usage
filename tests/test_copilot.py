@@ -183,7 +183,20 @@ class CollectorTests(unittest.TestCase):
       result = COLLECTOR.fetch_quota()
     request = opened.call_args.args[0]
     self.assertEqual(request.get_header("Authorization"), "token secret")
+    self.assertNotIn("Authorization", request.headers)
+    response.read.assert_called_once_with(262145)
     self.assertEqual(result["tierLabel"], "Free")
+
+  def test_empty_quota_exception_keeps_stats(self):
+    with mock.patch.object(COLLECTOR, "find_command", return_value="gh"), \
+         mock.patch.object(COLLECTOR.subprocess, "run", side_effect=TimeoutError()):
+      self.assertIn("TimeoutError", COLLECTOR.fetch_quota()["usageStatusText"])
+
+  def test_absent_session_directory(self):
+    with mock.patch.object(COLLECTOR, "find_command", return_value=None):
+      record = COLLECTOR.build_record(self.home / "absent")
+    self.assertFalse(record["ready"])
+    self.assertFalse(record["hasLocalStats"])
 
   def test_malformed_lines_are_skipped(self):
     self.write_events("broken", [self.usage(self.now.isoformat())], malformed=True)

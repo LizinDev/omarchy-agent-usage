@@ -116,6 +116,8 @@ Item {
       if (record && record.retryAdvised === true && providerEnabled(String(record.id || "")))
         advising.push(String(record.id))
     }
+    advising.sort()
+    if (advising.join(",") === retryAgentIds.join(",")) return
     retryAgentIds = advising
     if (advising.length > 0) limitsRetry.restart()
     else limitsRetry.stop()
@@ -128,8 +130,14 @@ Item {
 
   // -------------------------------------------------------------- refresh
 
-  property int refreshIntervalSec: Math.max(30, Number(setting("refreshIntervalSec", 900)))
+  function refreshSeconds(value) {
+    var seconds = Number(value)
+    return isFinite(seconds) ? Math.min(3600, Math.max(30, Math.round(seconds))) : 900
+  }
+
+  property int refreshIntervalSec: refreshSeconds(setting("refreshIntervalSec", 900))
   property string pendingUpdateKind: ""
+  property var pendingUpdateIds: null
 
   Timer {
     interval: root.refreshIntervalSec * 1000
@@ -147,7 +155,7 @@ Item {
       if (root.pendingUpdateKind !== "") {
         var kind = root.pendingUpdateKind
         root.pendingUpdateKind = ""
-        root.runUpdate(kind)
+        root.runPackaged(kind, root.pendingUpdateIds)
       }
     }
 
@@ -176,6 +184,7 @@ Item {
   readonly property string bundledRunner: decodeURIComponent(String(Qt.resolvedUrl("bin/collect")).replace(/^file:\/\//, ""))
   readonly property var bundledIds: ["copilot", "hermes", "opencode"]
   property string pendingBundledKind: ""
+  property var pendingBundledIds: null
 
   Process {
     id: bundledProcess
@@ -185,7 +194,7 @@ Item {
       if (root.pendingBundledKind !== "") {
         var kind = root.pendingBundledKind
         root.pendingBundledKind = ""
-        root.runBundled(kind)
+        root.runBundled(kind, root.pendingBundledIds)
       }
     }
 
@@ -195,20 +204,33 @@ Item {
     }
   }
 
+  function queuedKind(pending, kind) {
+    if (pending === "force" || kind === "force") return "force"
+    if (pending === "normal" || kind === "normal") return "normal"
+    return kind
+  }
+
+  function queuedIds(pending, previous, requested) {
+    if (!pending) return requested || null
+    if (!previous || !requested) return null
+    return previous.concat(requested.filter(id => previous.indexOf(id) === -1))
+  }
+
   function runBundled(kind, agentIds) {
-    var command = ["bash", root.bundledRunner].concat(updateCommand(kind, agentIds).slice(1))
     if (agentIds) {
       // A retry names agents; only the ones bundled here are this runner's.
       var named = []
       for (var i = 0; i < agentIds.length; i++)
         if (root.bundledIds.indexOf(agentIds[i]) !== -1) named.push(agentIds[i])
       if (named.length === 0) return
+      agentIds = named
     }
     if (bundledProcess.running) {
-      if (kind === "force" || root.pendingBundledKind === "") root.pendingBundledKind = kind
+      root.pendingBundledIds = queuedIds(root.pendingBundledKind, root.pendingBundledIds, agentIds)
+      root.pendingBundledKind = queuedKind(root.pendingBundledKind, kind)
       return
     }
-    bundledProcess.command = command
+    bundledProcess.command = ["bash", root.bundledRunner].concat(updateCommand(kind, agentIds).slice(1))
     bundledProcess.running = true
   }
 
@@ -216,10 +238,15 @@ Item {
 
   function runUpdate(kind, agentIds) {
     runBundled(kind, agentIds)
+    runPackaged(kind, agentIds)
+  }
+
+  function runPackaged(kind, agentIds) {
     if (updateProcess.running) {
       // Collapse queued requests to one full rerun; a forced refresh outranks
       // the cheaper kinds it might have been queued behind.
-      if (kind === "force" || root.pendingUpdateKind === "") root.pendingUpdateKind = kind
+      root.pendingUpdateIds = queuedIds(root.pendingUpdateKind, root.pendingUpdateIds, agentIds)
+      root.pendingUpdateKind = queuedKind(root.pendingUpdateKind, kind)
       return
     }
     updateProcess.command = updateCommand(kind, agentIds)
@@ -229,9 +256,7 @@ Item {
   function refresh() { refreshAll(true) }
   function refreshAll(force) { runUpdate(force === true ? "force" : "normal") }
 
-  // Opening the panel wants the numbers that go stale on the wire, not
-  // another walk over every transcript on disk — the collectors reuse their
-  // recent scans in this mode.
+  // Packaged collectors can reuse recent scans. Bundled collectors scan on every run.
   function refreshLimits() { runUpdate("limits") }
 
   // ------------------------------------------------------------- providers
@@ -285,9 +310,9 @@ Item {
   // per-account and never merged across devices.
   function balanceValue(raw) {
     if (!raw || typeof raw !== "object") return null
-    var remaining = Number(raw.remaining)
+    var remaining = raw.remaining
     var funded = Number(raw.funded)
-    if (!isFinite(remaining) || remaining < 0) return null
+    if (typeof remaining !== "number" || !isFinite(remaining) || remaining < 0) return null
     return {
       remaining: remaining,
       funded: isFinite(funded) && funded > 0 ? funded : 0,

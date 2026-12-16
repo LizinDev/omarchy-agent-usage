@@ -210,7 +210,13 @@ def scan_state(db: Path) -> dict[str, Any]:
 
 def build_record() -> dict[str, Any]:
   db = hermes_home() / "state.db"
-  stats = scan_state(db) if db.is_file() else {"hasLocalStats": False, "hasPromptStats": False}
+  try:
+    db.stat()
+  except FileNotFoundError:
+    ready = False
+  else:
+    ready = True
+  stats = scan_state(db) if ready else {"hasLocalStats": False, "hasPromptStats": False}
   providers = stats.pop("providers30d", [])
   month_cost = stats.pop("monthCost", 0)
 
@@ -223,7 +229,7 @@ def build_record() -> dict[str, Any]:
     "id": AGENT_ID,
     "name": AGENT_NAME,
     "updatedAt": dt.datetime.now(dt.UTC).isoformat(),
-    "ready": db.is_file(),
+    "ready": ready,
     "tierLabel": tier,
     "usageStatusText": "",
     "authHelpText": "",
@@ -256,7 +262,7 @@ def main() -> int:
 
   try:
     record = build_record()
-  except sqlite3.Error as error:
+  except (sqlite3.Error, OSError) as error:
     print(f"omarchy-agent-usage-hermes: Hermes database unavailable: {error}", file=sys.stderr)
     return 1
 

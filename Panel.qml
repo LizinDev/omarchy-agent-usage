@@ -106,16 +106,16 @@ Panel {
     var text = String(label || "").toLowerCase()
     if (text.indexOf("month") >= 0 || text.indexOf("30-day") >= 0) return 30 * 24 * 3600 * 1000
     if (windowIsLong(text)) return 7 * 24 * 3600 * 1000
-    var hours = text.match(/(\d+)\s*-?\s*h(?:our)?\b/)
+    var hours = text.match(/(\d+)\s*-?\s*h(?:ours?)?\b/)
     if (hours) return Number(hours[1]) * 3600 * 1000
-    var minutes = text.match(/(\d+)\s*-?\s*m(?:in(?:ute)?s?)?\b/)
+    var minutes = text.replace(/\d+\s*m\s+context\b/g, "").match(/(\d+)\s*-?\s*m(?:in(?:ute)?s?)?\b/)
     if (minutes) return Number(minutes[1]) * 60 * 1000
     return 0
   }
 
   function windowTitle(label) {
     var text = String(label || "").toLowerCase()
-    if (text.indexOf("month") >= 0) return "Monthly"
+    if (text.indexOf("month") >= 0 || text.indexOf("30-day") >= 0) return "Monthly"
     if (windowIsLong(text)) return "Weekly"
     if (text.indexOf("session") >= 0 || windowSpanMs(label) > 0) return "Session"
     var plain = String(label || "").replace(/\s*\(.*\)\s*/, "").trim()
@@ -143,8 +143,8 @@ Panel {
     var list = p.limits || []
     for (var i = 0; i < list.length; i++) {
       var entry = list[i] || {}
-      var percent = Number(entry.percent)
-      if (percent >= 0) out.push(limitWindow(entry.label, percent, entry.resetsAt, entry.title))
+      var percent = entry.percent
+      if (typeof percent === "number" && isFinite(percent) && percent >= 0) out.push(limitWindow(entry.label, percent, entry.resetsAt, entry.title))
     }
     return out
   }
@@ -644,7 +644,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               glyph: "󰑓"
               tooltip: "Refresh (r)"
-              spinning: usage.refreshing
+              spinning: root.opened && usage.refreshing
               onClicked: root.refreshNow()
             }
           }
@@ -678,7 +678,7 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               anchors.leftMargin: Style.space(12)
               anchors.rightMargin: Style.space(12)
-              text: root.provider ? String(root.provider.authHelpText || "") : ""
+              text: root.provider ? String(root.provider.authHelpText || root.provider.usageStatusText || "") : ""
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -822,7 +822,7 @@ Panel {
 
           Column {
             id: limitsSection
-            visible: root.limits.length > 0
+            visible: !root.balance && root.limits.length > 0
             width: parent.width
             spacing: Style.space(14)
 

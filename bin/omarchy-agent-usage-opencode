@@ -24,6 +24,7 @@ import datetime as dt
 import json
 import math
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -90,20 +91,19 @@ def empty_bucket() -> dict[str, int]:
 # ------------------------------------------------------------------- stats
 
 
-def natives_read_v2() -> bool:
-  """True once the packaged claude/codex collectors read opencode's 2.x tables.
-
-  Until then they only see the legacy `message` table, so a 2.x session on an
-  anthropic or openai provider is counted nowhere unless this tab counts it.
-  """
+def native_v2_providers() -> set[str]:
+  """Identify the providers whose packaged collector queries the 2.x message table."""
   omarchy = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "bin"
-  for name in ("omarchy-agent-usage-claude", "omarchy-agent-usage-codex"):
+  providers = set()
+  for agent, provider in (("claude", "anthropic"), ("codex", "openai")):
     try:
-      if "session_message" in (omarchy / name).read_text(errors="replace"):
-        return True
+      source = (omarchy / f"omarchy-agent-usage-{agent}").read_text(errors="replace")
     except OSError:
       continue
-  return False
+    code = re.sub(r"(?:#|--)[^\n]*", "", source)
+    if re.search(r'\b(?:FROM|JOIN)\s+["`\[]?session_message\b', code, re.IGNORECASE):
+      providers.add(provider)
+  return providers
 
 
 def model_ref(raw: Any) -> tuple[str, str]:
@@ -190,11 +190,13 @@ def collect_v2(conn: sqlite3.Connection, steps: list, prompts: list) -> set[str]
   return seen
 
 
-def collect_v1(conn: sqlite3.Connection, steps: list, prompts: list, skip: set[str]) -> None:
+def collect_v1(conn: sqlite3.Connection, steps: list, prompts: list, skip: set[str]) -> set[str]:
   """opencode 1.x `message` rows, for sessions 2.x has not migrated."""
+  migrated = set()
   for sid, created, raw in conn.execute("SELECT session_id, time_created, data FROM message"):
     sid = str(sid)
     if sid in skip:
+      migrated.add(sid)
       continue
     try:
       entry = json.loads(raw)
@@ -210,6 +212,7 @@ def collect_v1(conn: sqlite3.Connection, steps: list, prompts: list, skip: set[s
       provider = str(entry.get("providerID") or "")
       steps.append((sid, provider, str(entry.get("modelID") or ""), token_split(entry.get("tokens")),
                     finite_number(entry.get("cost")), at))
+  return migrated
 
 
 def scan_messages(db: Path) -> dict[str, Any]:
@@ -234,24 +237,20 @@ def scan_messages(db: Path) -> dict[str, Any]:
     conn.execute("PRAGMA query_only = ON")
     tables = table_names(conn)
     v2 = collect_v2(conn, steps, prompt_rows) if {"session_v2", "session_message"} <= tables else set()
-    v1_only = set()
-    if "message" in tables:
-      before = len(steps)
-      collect_v1(conn, steps, prompt_rows, v2)
-      v1_only = {step[0] for step in steps[before:]}
+    migrated = collect_v1(conn, steps, prompt_rows, v2) if "message" in tables else set()
   finally:
     conn.close()
 
   # Sessions the packaged collectors cannot see still count here, under a
   # provider-qualified name so they never pass for this tab's own models.
-  natives_blind = not natives_read_v2()
+  native_providers = native_v2_providers()
 
   def counted(sid: str, provider: str) -> bool:
     if not provider:
       return False
     if provider not in EXCLUDED_PROVIDERS:
       return True
-    return provider != "fireworks-ai" and natives_blind and sid in v2 and sid not in v1_only
+    return provider != "fireworks-ai" and provider not in native_providers and sid in v2 and sid not in migrated
 
   for sid, provider, at in prompt_rows:
     if counted(sid, provider):
@@ -321,11 +320,11 @@ def go_limits(key: str) -> tuple[list[dict[str, Any]], str]:
   request = urllib.request.Request(
     GO_USAGE_URL,
     headers={
-      "Authorization": f"Bearer {key}",
       "Accept": "application/json",
       "User-Agent": "omarchy-agent-usage-opencode",
     },
   )
+  request.add_unredirected_header("Authorization", f"Bearer {key}")
   try:
     with urllib.request.urlopen(request, timeout=10) as response:
       body = response.read(GO_MAX_BYTES + 1)
@@ -362,7 +361,13 @@ def go_limits(key: str) -> tuple[list[dict[str, Any]], str]:
 
 def build_record() -> dict[str, Any]:
   db = data_home() / "opencode" / "opencode.db"
-  stats = scan_messages(db) if db.is_file() else {"hasLocalStats": False, "hasPromptStats": False}
+  try:
+    db.stat()
+  except FileNotFoundError:
+    ready = False
+  else:
+    ready = True
+  stats = scan_messages(db) if ready else {"hasLocalStats": False, "hasPromptStats": False}
   month_cost = stats.pop("monthCost", 0)
 
   key = go_key()
@@ -377,7 +382,7 @@ def build_record() -> dict[str, Any]:
     "id": AGENT_ID,
     "name": AGENT_NAME,
     "updatedAt": dt.datetime.now(dt.UTC).isoformat(),
-    "ready": db.is_file(),
+    "ready": ready,
     "tierLabel": tier,
     "usageStatusText": status,
     "authHelpText": "Run `opencode auth login` and sign in to OpenCode Go." if status else "",
@@ -410,7 +415,7 @@ def main() -> int:
 
   try:
     record = build_record()
-  except sqlite3.Error as error:
+  except (sqlite3.Error, OSError) as error:
     print(f"omarchy-agent-usage-opencode: opencode database unavailable: {error}", file=sys.stderr)
     return 1
 

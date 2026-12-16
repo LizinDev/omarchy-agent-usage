@@ -177,7 +177,8 @@ bin/collect --cached [--json] [agent...]
 | `--cached` | Run nothing. Print the last-known records as JSON (see [Cached records](#cached-records)). Takes only agent ids and `--json`. |
 | `-h`, `--help` | Print usage and exit `0`. Nothing runs. |
 
-A bundled collector is skipped when Omarchy ships one with the same name in
+Each bundled collector gets 120 seconds to finish. A timeout appears as a failed
+collector in the receipt. The runner skips a collector when Omarchy ships an executable with the same name in
 `$OMARCHY_PATH/bin` (default `/usr/share/omarchy/bin`).
 
 | Exit code | Meaning |
@@ -299,7 +300,7 @@ They were found while checking this plugin's numbers.
   whose usage can be partial.
 - **OpenCode 2.x sessions on Anthropic or OpenAI providers** are invisible to
   the Claude and Codex collectors, which read only the 1.x table. Until they
-  read `session_message`, the OpenCode view counts those sessions, named
+  each read `session_message`, the OpenCode view counts that provider's 2.x-only sessions, named
   `<model> · <provider>`.
 - **`codex exec --ephemeral`** saves no session, so that usage never reaches
   the Codex view.
@@ -318,6 +319,7 @@ failed. The panel writes warnings to the shell log under three names:
 
 ```bash
 make test     # unit tests (synthetic data only)
+node tests/qml-refresh.cjs  # panel behavior checks (requires Node.js)
 make check    # lint (Python, shell, QML), tests, manifest validation
 make dev      # install into ~/.config/omarchy/plugins and restart the shell
 ```

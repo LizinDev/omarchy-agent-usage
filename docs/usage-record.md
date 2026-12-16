@@ -79,7 +79,7 @@ collector that found no data may write only the "always" fields, with
 | `id` | string | always | The agent id. Matches the file name. |
 | `name` | string | always | Display name, for example `Claude`, `Codex`, `Gemini` (for `agy`), `OpenCode`, `Copilot`, `Hermes`. |
 | `updatedAt` | string | always | When the record was built, ISO 8601 in UTC. |
-| `ready` | boolean | always | `true` when the agent's data source exists on this machine. The bundled Copilot collector always writes `true`. |
+| `ready` | boolean | always | `true` when the agent's data source exists on this machine. |
 | `tierLabel` | string | always | Plan name or cost summary, such as `Pro`, `Go · $1.20 / 30d`. Empty when unknown. |
 | `usageStatusText` | string | always | Why the limits are missing, for display. Empty when they loaded. |
 | `authHelpText` | string | always | What to run to sign in, for display. Empty when signed in. |

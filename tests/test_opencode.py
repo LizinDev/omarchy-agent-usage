@@ -52,6 +52,10 @@ class OpenCodeTests(unittest.TestCase):
     self.env = mock.patch.dict(os.environ, {"OMARCHY_PATH": str(self.omarchy)})
     self.env.start()
 
+  def test_inaccessible_source_fails_refresh(self):
+    with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.db)}), self.assertRaises(NotADirectoryError):
+      COLLECTOR.build_record()
+
   def tearDown(self):
     self.env.stop()
     self.conn.close()
@@ -100,6 +104,26 @@ class OpenCodeTests(unittest.TestCase):
   def test_go_limits_skips_bool_percent(self):
     window = next(iter(COLLECTOR.GO_WINDOWS))[0]
     self.assertEqual(self.go({window: {"percent": True}}), ([], "OpenCode Go usage returned no windows"))
+
+  def test_migrated_native_session_belongs_to_native_tab(self):
+    self.v1("same", "assistant", "anthropic", "m", tokens(3, 1))
+    self.v2_session("same", "anthropic", "m", (3, 1, 0, 0, 0))
+    self.v2_msg("same", "assistant", "anthropic", "m", tokens(3, 1))
+    self.assertEqual(self.scan()["modelUsage"], {})
+
+  def test_native_upgrades_are_independent(self):
+    (self.omarchy / "bin/omarchy-agent-usage-claude").write_text("SELECT * FROM session_message")
+    (self.omarchy / "bin/omarchy-agent-usage-codex").write_text("pass  # SELECT * FROM session_message")
+    self.v2_session("only", "openai", "m", (2, 0, 0, 0, 0))
+    self.v2_msg("only", "assistant", "openai", "m", tokens(2, 0))
+    self.assertIn("m · openai", self.scan()["modelUsage"])
+
+  def test_go_credential_is_for_initial_request_only(self):
+    with mock.patch.object(COLLECTOR.urllib.request, "urlopen", side_effect=OSError) as opened:
+      COLLECTOR.go_limits("fixture")
+    request = opened.call_args.args[0]
+    self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
+    self.assertNotIn("Authorization", request.headers)
 
   def test_a_migrated_session_counts_once(self):
     self.v1("old", "user", "opencode", "big-pickle")
